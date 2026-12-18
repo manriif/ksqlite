@@ -18,6 +18,7 @@
 package ksqlite.kapi.statement
 
 import ksqlite.capi.sqlite3_column_count
+import ksqlite.capi.sqlite3_column_name
 import ksqlite.capi.sqlite3_db_handle
 import ksqlite.capi.sqlite3_expanded_sql
 import ksqlite.capi.sqlite3_sql
@@ -48,6 +49,9 @@ internal open class ReadOnlyPreparedStatement(val stmt: sqlite3_stmt) :
 
     final override val columnCount: Int
         get() = notClosed { sqlite3_column_count(stmt) }
+
+    final override fun getColumnName(index: Int): String? =
+        notClosed { sqlite3_column_name(stmt, index) }
 
     final override val expandedSql: String?
         get() = notClosed { sqlite3_expanded_sql(stmt) }

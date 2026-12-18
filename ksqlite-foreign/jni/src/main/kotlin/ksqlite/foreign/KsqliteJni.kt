@@ -26,6 +26,7 @@ import ksqlite.foreign.callbacks.CipherDescriptorCallbacks
 import ksqlite.foreign.callbacks.CollationCallback
 import ksqlite.foreign.callbacks.CollationNeededCallback
 import ksqlite.foreign.callbacks.CommitHookCallback
+import ksqlite.foreign.callbacks.VfsCallbacks
 import ksqlite.foreign.callbacks.DestructorCallback
 import ksqlite.foreign.callbacks.ExecCallback
 import ksqlite.foreign.callbacks.FunctionCallback
@@ -1309,3 +1310,17 @@ public external fun vfsAccess(
     flags: Int,
     outFlags: OutputPointer.OfInt32?
 ): Int
+
+/**
+ * Allocates `sqlite3_vfs` backed by [callbacks].
+ */
+public external fun vfsCreate(
+    name: String,
+    maxPathname: Int,
+    callbacks: VfsCallbacks
+): JniPointer
+
+/**
+ * Frees `sqlite3_vfs` created by [vfsCreate].
+ */
+public external fun vfsFree(vfs: JniPointer)

@@ -868,6 +868,28 @@ static struct {
             jmethodID encryptPage;
             jmethodID decryptPage;
         } cipherDescriptorCallbacks;
+
+        struct : Class {
+            jmethodID xOpen;
+            jmethodID xDelete;
+            jmethodID xAccess;
+            jmethodID xFullPathname;
+            jmethodID xRandomness;
+            jmethodID xSleep;
+            jmethodID xCurrentTime;
+            jmethodID xClose;
+            jmethodID xRead;
+            jmethodID xWrite;
+            jmethodID xTruncate;
+            jmethodID xSync;
+            jmethodID xFileSize;
+            jmethodID xLock;
+            jmethodID xUnlock;
+            jmethodID xCheckReservedLock;
+            jmethodID xFileControl;
+            jmethodID xSectorSize;
+            jmethodID xDeviceCharacteristics;
+        } vfsCallbacks;
     } ksqlite;
 } KsqliteJniGlobalState;
 
@@ -889,6 +911,7 @@ static struct {
 #define KKOP K.ksqlite.outputPointer
 #define KKVC K.ksqlite.vTabModuleCallbacks
 #define KKCC K.ksqlite.cipherDescriptorCallbacks
+#define KKVFS K.ksqlite.vfsCallbacks
 
 ///////////////////////////////////////////////////////////////////////////
 // JNI Environment
@@ -984,6 +1007,7 @@ static void deinitializeJavaJniCache(JNIEnv* env) {
 #define EXEC_CALLBACK "callbacks/ExecCallback"
 #define VTAB_MODULE_CALLBACKS "callbacks/VtabModuleCallbacks"
 #define CIPHER_DESCRIPTOR_CALLBACKS "callbacks/CipherDescriptorCallbacks"
+#define VFS_CALLBACKS "callbacks/VfsCallbacks"
 #define OUTPUT_POINTER "OutputPointer"
 
 #define OutputPointerSubclassInit(S, name) \
@@ -1183,12 +1207,105 @@ static void initializeKsqliteJniCache(JNIEnv* env) {
         "(Ljava/lang/Object;IJIII)I",
         CIPHER_DESCRIPTOR_CALLBACKS
     );
+
+    // VfsCallbacks
+    KKVFS.klass = RequireKsqliteClass(VFS_CALLBACKS);
+    KKVFS.xOpen = RequireKsqliteMethod(
+        KKVFS,
+        "xOpen",
+        "(JLjava/lang/String;JILksqlite/foreign/OutputPointer$OfInt32;)I",
+        VFS_CALLBACKS
+    );
+    KKVFS.xDelete = RequireKsqliteMethod(
+        KKVFS,
+        "xDelete",
+        "(JLjava/lang/String;I)I",
+        VFS_CALLBACKS
+    );
+    KKVFS.xAccess = RequireKsqliteMethod(
+        KKVFS,
+        "xAccess",
+        "(JLjava/lang/String;ILksqlite/foreign/OutputPointer$OfInt32;)I",
+        VFS_CALLBACKS
+    );
+    KKVFS.xFullPathname = RequireKsqliteMethod(
+        KKVFS,
+        "xFullPathname",
+        "(JLjava/lang/String;ILksqlite/foreign/OutputPointer$OfObject;)I",
+        VFS_CALLBACKS
+    );
+    KKVFS.xRandomness = RequireKsqliteMethod(
+        KKVFS,
+        "xRandomness",
+        "(JILksqlite/foreign/OutputPointer$OfObject;)I",
+        VFS_CALLBACKS
+    );
+    KKVFS.xSleep = RequireKsqliteMethod(KKVFS, "xSleep", "(JI)I", VFS_CALLBACKS);
+    KKVFS.xCurrentTime = RequireKsqliteMethod(
+        KKVFS,
+        "xCurrentTime",
+        "(JLksqlite/foreign/OutputPointer$OfInt64;)I",
+        VFS_CALLBACKS
+    );
+    KKVFS.xClose = RequireKsqliteMethod(KKVFS, "xClose", "(J)I", VFS_CALLBACKS);
+    KKVFS.xRead = RequireKsqliteMethod(
+        KKVFS,
+        "xRead",
+        "(JIJLksqlite/foreign/OutputPointer$OfObject;)I",
+        VFS_CALLBACKS
+    );
+    KKVFS.xWrite = RequireKsqliteMethod(KKVFS, "xWrite", "(J[BIJ)I", VFS_CALLBACKS);
+    KKVFS.xTruncate = RequireKsqliteMethod(KKVFS, "xTruncate", "(JJ)I", VFS_CALLBACKS);
+    KKVFS.xSync = RequireKsqliteMethod(KKVFS, "xSync", "(JI)I", VFS_CALLBACKS);
+    KKVFS.xFileSize = RequireKsqliteMethod(
+        KKVFS,
+        "xFileSize",
+        "(JLksqlite/foreign/OutputPointer$OfInt64;)I",
+        VFS_CALLBACKS
+    );
+    KKVFS.xLock = RequireKsqliteMethod(KKVFS, "xLock", "(JI)I", VFS_CALLBACKS);
+    KKVFS.xUnlock = RequireKsqliteMethod(KKVFS, "xUnlock", "(JI)I", VFS_CALLBACKS);
+    KKVFS.xCheckReservedLock = RequireKsqliteMethod(
+        KKVFS,
+        "xCheckReservedLock",
+        "(JLksqlite/foreign/OutputPointer$OfInt32;)I",
+        VFS_CALLBACKS
+    );
+    KKVFS.xFileControl = RequireKsqliteMethod(KKVFS, "xFileControl", "(JI)I", VFS_CALLBACKS);
+    KKVFS.xSectorSize = RequireKsqliteMethod(KKVFS, "xSectorSize", "(J)I", VFS_CALLBACKS);
+    KKVFS.xDeviceCharacteristics = RequireKsqliteMethod(
+        KKVFS,
+        "xDeviceCharacteristics",
+        "(J)I",
+        VFS_CALLBACKS
+    );
 }
 
 /**
  * Deinitializes cached Ksqlite related classes and objects.
  */
 static void deinitializeKsqliteJniCache(JNIEnv* env) {
+    KKVFS.xDeviceCharacteristics = nullptr;
+    KKVFS.xSectorSize = nullptr;
+    KKVFS.xFileControl = nullptr;
+    KKVFS.xCheckReservedLock = nullptr;
+    KKVFS.xUnlock = nullptr;
+    KKVFS.xLock = nullptr;
+    KKVFS.xFileSize = nullptr;
+    KKVFS.xSync = nullptr;
+    KKVFS.xTruncate = nullptr;
+    KKVFS.xWrite = nullptr;
+    KKVFS.xRead = nullptr;
+    KKVFS.xClose = nullptr;
+    KKVFS.xCurrentTime = nullptr;
+    KKVFS.xSleep = nullptr;
+    KKVFS.xRandomness = nullptr;
+    KKVFS.xFullPathname = nullptr;
+    KKVFS.xAccess = nullptr;
+    KKVFS.xDelete = nullptr;
+    KKVFS.xOpen = nullptr;
+    ClassClear(KKVFS);
+
     KKCC.decryptPage = nullptr;
     KKCC.encryptPage = nullptr;
     KKCC.generateKey = nullptr;
@@ -7445,6 +7562,8 @@ Java_ksqlite_foreign_KsqliteJni_vfsOpen(
     return rc;
 }
 
+
+
 extern "C"
 JNIEXPORT jint JNICALL
 Java_ksqlite_foreign_KsqliteJni_vfsDelete(
@@ -7463,6 +7582,8 @@ Java_ksqlite_foreign_KsqliteJni_vfsDelete(
     sqlite3_free(zName);
     return rc;
 }
+
+
 
 extern "C"
 JNIEXPORT jint JNICALL
@@ -7485,4 +7606,486 @@ Java_ksqlite_foreign_KsqliteJni_vfsAccess(
 
     sqlite3_free(zName);
     return rc;
+}
+
+///////////////////////////////////////////////////////////////////////////
+// Managed VFS
+///////////////////////////////////////////////////////////////////////////
+
+struct VfsNative {
+    sqlite3_vfs vfs;
+    sqlite3_io_methods ioMethods;
+    char* zName;
+    jobject callbacks;
+};
+
+static inline VfsNative* vfsFromFile(sqlite3_file* pFile) {
+    const auto base = reinterpret_cast<const char*>(pFile->pMethods) - offsetof(VfsNative, ioMethods);
+    return reinterpret_cast<VfsNative*>(const_cast<char*>(base));
+}
+
+static int vfsXOpenCaller(
+    sqlite3_vfs* pVfs,
+    sqlite3_filename zName,
+    sqlite3_file* pFile,
+    int flags,
+    int* pOutFlags
+) {
+    JniEnvDeclare();
+    const auto native = reinterpret_cast<VfsNative*>(pVfs);
+    const auto jName = Utf8ToJstring(zName);
+    const auto outFlags = OutputPointerNew(ofInt32);
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xOpen,
+        PtrToLong(pVfs),
+        jName,
+        PtrToLong(pFile),
+        static_cast<jint>(flags),
+        outFlags
+    );
+
+    if (pOutFlags != nullptr) {
+        *pOutFlags = OutputPointerGetInt32Value(outFlags);
+    }
+
+    if (rc == SQLITE_OK) {
+        pFile->pMethods = &native->ioMethods;
+    }
+
+    if (jName != nullptr) env->DeleteLocalRef(jName);
+    env->DeleteLocalRef(outFlags);
+    return rc;
+}
+
+static int vfsXDeleteCaller(
+    sqlite3_vfs* pVfs,
+    const char* zName,
+    int syncDir
+) {
+    JniEnvDeclare();
+    const auto native = reinterpret_cast<VfsNative*>(pVfs);
+    const auto jName = Utf8ToJstring(zName);
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xDelete,
+        PtrToLong(pVfs),
+        jName,
+        static_cast<jint>(syncDir)
+    );
+
+    if (jName != nullptr) env->DeleteLocalRef(jName);
+    return rc;
+}
+
+static int vfsXAccessCaller(
+    sqlite3_vfs* pVfs,
+    const char* zName,
+    int flags,
+    int* pResOut
+) {
+    JniEnvDeclare();
+    const auto native = reinterpret_cast<VfsNative*>(pVfs);
+    const auto jName = Utf8ToJstring(zName);
+    const auto outRes = OutputPointerNew(ofInt32);
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xAccess,
+        PtrToLong(pVfs),
+        jName,
+        static_cast<jint>(flags),
+        outRes
+    );
+
+    if (pResOut != nullptr) {
+        *pResOut = OutputPointerGetInt32Value(outRes);
+    }
+
+    if (jName != nullptr) env->DeleteLocalRef(jName);
+    env->DeleteLocalRef(outRes);
+    return rc;
+}
+
+static int vfsXFullPathnameCaller(
+    sqlite3_vfs* pVfs,
+    const char* zName,
+    int nOut,
+    char* zOut
+) {
+    JniEnvDeclare();
+    const auto native = reinterpret_cast<VfsNative*>(pVfs);
+    const auto jName = Utf8ToJstring(zName);
+    const auto outPathBytes = OutputPointerNew(ofObject);
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xFullPathname,
+        PtrToLong(pVfs),
+        jName,
+        static_cast<jint>(nOut),
+        outPathBytes
+    );
+
+    if (rc == SQLITE_OK && zOut != nullptr && nOut > 0) {
+        const auto byteArray = static_cast<jbyteArray>(OutputPointerGetValue(outPathBytes));
+        if (byteArray != nullptr) {
+            const auto len = env->GetArrayLength(byteArray);
+            const auto copyLen = len < (nOut - 1) ? len : (nOut - 1);
+            if (copyLen > 0) {
+                env->GetByteArrayRegion(byteArray, 0, copyLen, reinterpret_cast<jbyte*>(zOut));
+            }
+            zOut[copyLen] = '\0';
+            env->DeleteLocalRef(byteArray);
+        } else {
+            zOut[0] = '\0';
+        }
+    }
+
+    if (jName != nullptr) env->DeleteLocalRef(jName);
+    env->DeleteLocalRef(outPathBytes);
+    return rc;
+}
+
+static int vfsXRandomnessCaller(
+    sqlite3_vfs* pVfs,
+    int nByte,
+    char* zOut
+) {
+    JniEnvDeclare();
+    const auto native = reinterpret_cast<VfsNative*>(pVfs);
+    const auto outBytes = OutputPointerNew(ofObject);
+
+    const auto count = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xRandomness,
+        PtrToLong(pVfs),
+        static_cast<jint>(nByte),
+        outBytes
+    );
+
+    if (count > 0 && zOut != nullptr) {
+        const auto byteArray = static_cast<jbyteArray>(OutputPointerGetValue(outBytes));
+        if (byteArray != nullptr) {
+            const auto len = env->GetArrayLength(byteArray);
+            const auto copyLen = len < count ? len : count;
+            if (copyLen > 0) {
+                env->GetByteArrayRegion(byteArray, 0, copyLen, reinterpret_cast<jbyte*>(zOut));
+            }
+            env->DeleteLocalRef(byteArray);
+        }
+    }
+
+    env->DeleteLocalRef(outBytes);
+    return count;
+}
+
+static int vfsXSleepCaller(
+    sqlite3_vfs* pVfs,
+    int microseconds
+) {
+    JniEnvDeclare();
+    const auto native = reinterpret_cast<VfsNative*>(pVfs);
+    return env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xSleep,
+        PtrToLong(pVfs),
+        static_cast<jint>(microseconds)
+    );
+}
+
+static int vfsXCurrentTimeCaller(
+    sqlite3_vfs* pVfs,
+    double* prNow
+) {
+    JniEnvDeclare();
+    const auto native = reinterpret_cast<VfsNative*>(pVfs);
+    const auto outTimeBits = OutputPointerNew(ofInt64);
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xCurrentTime,
+        PtrToLong(pVfs),
+        outTimeBits
+    );
+
+    if (rc == SQLITE_OK && prNow != nullptr) {
+        const int64_t bits = OutputPointerGetInt64Value(outTimeBits);
+        memcpy(prNow, &bits, sizeof(double));
+    }
+
+    env->DeleteLocalRef(outTimeBits);
+    return rc;
+}
+
+static int ioXCloseCaller(sqlite3_file* pFile) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    return env->CallIntMethod(native->callbacks, KKVFS.xClose, PtrToLong(pFile));
+}
+
+static int ioXReadCaller(
+    sqlite3_file* pFile,
+    void* pBuf,
+    int iAmt,
+    sqlite3_int64 iOfst
+) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    const auto outBytes = OutputPointerNew(ofObject);
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xRead,
+        PtrToLong(pFile),
+        static_cast<jint>(iAmt),
+        static_cast<jlong>(iOfst),
+        outBytes
+    );
+
+    if (pBuf != nullptr && iAmt > 0) {
+        const auto byteArray = static_cast<jbyteArray>(OutputPointerGetValue(outBytes));
+        if (byteArray != nullptr) {
+            const auto len = env->GetArrayLength(byteArray);
+            const auto copyLen = len < iAmt ? len : iAmt;
+            if (copyLen > 0) {
+                env->GetByteArrayRegion(byteArray, 0, copyLen, static_cast<jbyte*>(pBuf));
+            }
+            env->DeleteLocalRef(byteArray);
+        }
+    }
+
+    env->DeleteLocalRef(outBytes);
+    return rc;
+}
+
+static int ioXWriteCaller(
+    sqlite3_file* pFile,
+    const void* pBuf,
+    int iAmt,
+    sqlite3_int64 iOfst
+) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    const auto buffer = env->NewByteArray(iAmt);
+    OutOfMemoryCheck(buffer);
+
+    if (pBuf != nullptr && iAmt > 0) {
+        env->SetByteArrayRegion(buffer, 0, iAmt, static_cast<const jbyte*>(pBuf));
+    }
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xWrite,
+        PtrToLong(pFile),
+        buffer,
+        static_cast<jint>(iAmt),
+        static_cast<jlong>(iOfst)
+    );
+
+    env->DeleteLocalRef(buffer);
+    return rc;
+}
+
+static int ioXTruncateCaller(
+    sqlite3_file* pFile,
+    sqlite3_int64 size
+) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    return env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xTruncate,
+        PtrToLong(pFile),
+        static_cast<jlong>(size)
+    );
+}
+
+static int ioXSyncCaller(
+    sqlite3_file* pFile,
+    int flags
+) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    return env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xSync,
+        PtrToLong(pFile),
+        static_cast<jint>(flags)
+    );
+}
+
+static int ioXFileSizeCaller(
+    sqlite3_file* pFile,
+    sqlite3_int64* pSize
+) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    const auto outSize = OutputPointerNew(ofInt64);
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xFileSize,
+        PtrToLong(pFile),
+        outSize
+    );
+
+    if (rc == SQLITE_OK && pSize != nullptr) {
+        *pSize = OutputPointerGetInt64Value(outSize);
+    }
+
+    env->DeleteLocalRef(outSize);
+    return rc;
+}
+
+static int ioXLockCaller(
+    sqlite3_file* pFile,
+    int lockType
+) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    return env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xLock,
+        PtrToLong(pFile),
+        static_cast<jint>(lockType)
+    );
+}
+
+static int ioXUnlockCaller(
+    sqlite3_file* pFile,
+    int lockType
+) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    return env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xUnlock,
+        PtrToLong(pFile),
+        static_cast<jint>(lockType)
+    );
+}
+
+static int ioXCheckReservedLockCaller(
+    sqlite3_file* pFile,
+    int* pResOut
+) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    const auto outRes = OutputPointerNew(ofInt32);
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xCheckReservedLock,
+        PtrToLong(pFile),
+        outRes
+    );
+
+    if (rc == SQLITE_OK && pResOut != nullptr) {
+        *pResOut = OutputPointerGetInt32Value(outRes);
+    }
+
+    env->DeleteLocalRef(outRes);
+    return rc;
+}
+
+static int ioXFileControlCaller(
+    sqlite3_file* pFile,
+    int op,
+    void* pArg
+) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    return env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xFileControl,
+        PtrToLong(pFile),
+        static_cast<jint>(op)
+    );
+}
+
+static int ioXSectorSizeCaller(sqlite3_file* pFile) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    return env->CallIntMethod(native->callbacks, KKVFS.xSectorSize, PtrToLong(pFile));
+}
+
+static int ioXDeviceCharacteristicsCaller(sqlite3_file* pFile) {
+    JniEnvDeclare();
+    const auto native = vfsFromFile(pFile);
+    return env->CallIntMethod(native->callbacks, KKVFS.xDeviceCharacteristics, PtrToLong(pFile));
+}
+
+extern "C"
+JNIEXPORT jlong JNICALL
+Java_ksqlite_foreign_KsqliteJni_vfsCreate(
+    JNIEnv* env,
+    jclass clazz,
+    jstring name,
+    jint maxPathname,
+    jobject callbacks
+) {
+    const auto native = new VfsNative();
+    memset(native, 0, sizeof(VfsNative));
+
+    native->zName = JstringToUtf8(name);
+    native->callbacks = env->NewGlobalRef(callbacks);
+
+    native->ioMethods.iVersion = 1;
+    native->ioMethods.xClose = ioXCloseCaller;
+    native->ioMethods.xRead = ioXReadCaller;
+    native->ioMethods.xWrite = ioXWriteCaller;
+    native->ioMethods.xTruncate = ioXTruncateCaller;
+    native->ioMethods.xSync = ioXSyncCaller;
+    native->ioMethods.xFileSize = ioXFileSizeCaller;
+    native->ioMethods.xLock = ioXLockCaller;
+    native->ioMethods.xUnlock = ioXUnlockCaller;
+    native->ioMethods.xCheckReservedLock = ioXCheckReservedLockCaller;
+    native->ioMethods.xFileControl = ioXFileControlCaller;
+    native->ioMethods.xSectorSize = ioXSectorSizeCaller;
+    native->ioMethods.xDeviceCharacteristics = ioXDeviceCharacteristicsCaller;
+
+    native->vfs.iVersion = 1;
+    native->vfs.szOsFile = sizeof(sqlite3_file);
+    native->vfs.mxPathname = maxPathname;
+    native->vfs.pNext = nullptr;
+    native->vfs.zName = native->zName;
+    native->vfs.pAppData = nullptr;
+    native->vfs.xOpen = vfsXOpenCaller;
+    native->vfs.xDelete = vfsXDeleteCaller;
+    native->vfs.xAccess = vfsXAccessCaller;
+    native->vfs.xFullPathname = vfsXFullPathnameCaller;
+    native->vfs.xDlOpen = nullptr;
+    native->vfs.xDlError = nullptr;
+    native->vfs.xDlSym = nullptr;
+    native->vfs.xDlClose = nullptr;
+    native->vfs.xRandomness = vfsXRandomnessCaller;
+    native->vfs.xSleep = vfsXSleepCaller;
+    native->vfs.xCurrentTime = vfsXCurrentTimeCaller;
+    native->vfs.xGetLastError = nullptr;
+
+    return PtrToLong(&native->vfs);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_ksqlite_foreign_KsqliteJni_vfsFree(
+    JNIEnv* env,
+    jclass clazz,
+    jlong vfs
+) {
+    if (vfs == 0) {
+        return;
+    }
+
+    const auto native = reinterpret_cast<VfsNative*>(LongToPtr(vfs));
+    if (native->callbacks != nullptr) {
+        env->DeleteGlobalRef(native->callbacks);
+    }
+    if (native->zName != nullptr) {
+        sqlite3_free(native->zName);
+    }
+    delete native;
 }
