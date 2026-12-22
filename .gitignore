@@ -9,3 +9,5 @@ build
 docs
 local.properties
 .DS_Store
+Thumbs.db
+*.lnk

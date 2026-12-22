@@ -28,8 +28,10 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.cstr
+import kotlinx.cinterop.plus
 import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.set
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.staticCFunction
@@ -42,6 +44,7 @@ import ksqlite.capi.memory.copyBytes
 import ksqlite.capi.vfs.callbacks.SqliteVfsCallbacks
 import ksqlite.foreign.sqlite3_int64Var
 import platform.posix.memcpy
+import platform.posix.memset
 import ksqlite.foreign.sqlite3_file as s3_file
 import ksqlite.foreign.sqlite3_io_methods as s3_io_methods
 import ksqlite.foreign.sqlite3_vfs as s3_vfs
@@ -259,9 +262,15 @@ private val IoReadHandler = staticCFunction { filePtr: CPointer<s3_file>?,
         amount = amount,
         offset = offset,
         writeOut = { bytes ->
-            if (amount > 0) {
-                val _ = bytes.usePinned { pinned ->
-                    memcpy(bufPtr!!, pinned.addressOf(0), amount.convert())
+            if (amount > 0 && bufPtr != null) {
+                val copyLen = minOf(amount, bytes.size)
+                if (copyLen > 0) {
+                    val _ = bytes.usePinned { pinned ->
+                        memcpy(bufPtr, pinned.addressOf(0), copyLen.convert())
+                    }
+                }
+                if (copyLen < amount) {
+                    memset(bufPtr.reinterpret<ByteVar>() + copyLen, 0, (amount - copyLen).convert())
                 }
             }
         }
