@@ -35,6 +35,11 @@ public sealed interface PreparedStatementBase {
     public val columnCount: Int
 
     /**
+     * Returns the name of the result column at [index] (0-based).
+     */
+    public fun getColumnName(index: Int): String?
+
+    /**
      * SQL associated with the statement with bound parameters expanded.
      */
     public val expandedSql: String?
