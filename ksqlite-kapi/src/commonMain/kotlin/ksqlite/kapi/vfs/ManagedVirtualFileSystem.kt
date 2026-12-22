@@ -16,9 +16,11 @@
 package ksqlite.kapi.vfs
 
 import ksqlite.capi.vfs.ManagedSqliteVfs
+import ksqlite.capi.vfs.callbacks.SqliteVfsAccessResult
 import ksqlite.capi.vfs.callbacks.SqliteVfsCallbacks
 import ksqlite.capi.vfs.callbacks.SqliteVfsFile
 import ksqlite.capi.vfs.callbacks.SqliteVfsOpenResult
+import ksqlite.kapi.SQLiteException
 import ksqlite.types.SqliteAccessFlag
 import ksqlite.types.SqliteOpenFlag
 import ksqlite.types.SqliteResultCode
@@ -63,6 +65,13 @@ public abstract class ManagedVirtualFileSystem private constructor(
     public open fun access(name: String, flags: SqliteAccessFlag): Boolean = false
 
     /**
+     * Checks whether [name] is accessible according to [flags], returning a
+     * [SqliteVfsAccessResult] so implementations can report I/O errors.
+     */
+    public open fun accessResult(name: String, flags: SqliteAccessFlag): SqliteVfsAccessResult =
+        SqliteVfsAccessResult.Success(access(name, flags))
+
+    /**
      * Converts [name] into a canonical full pathname.
      */
     public open fun fullPathname(name: String): String = name
@@ -81,6 +90,16 @@ public abstract class ManagedVirtualFileSystem private constructor(
      * Returns the current time as a Julian day number.
      */
     public open fun currentTime(): Double = 0.0
+
+    /**
+     * Returns the current time in milliseconds since the Julian epoch (-4713-11-24 12:00:00 UTC).
+     */
+    public open fun currentTimeInt64(): Long = (currentTime() * 86_400_000.0).toLong()
+
+    /**
+     * Optionally returns the last error code and message (up to [maxBytes] UTF-8 bytes).
+     */
+    public open fun getLastError(maxBytes: Int): Pair<Int, String?>? = null
 
     override fun onClose() {
         state.sqliteVfs.close()
@@ -101,7 +120,13 @@ public abstract class ManagedVirtualFileSystem private constructor(
             flags: SqliteOpenFlag.Vfs,
             outFlags: (SqliteOpenFlag.Vfs) -> Unit
         ): SqliteVfsOpenResult {
-            val file = owner.open(name, flags)
+            val file = try {
+                owner.open(name, flags)
+            } catch (e: SQLiteException) {
+                return SqliteVfsOpenResult.Failure(e.result)
+            } catch (_: Throwable) {
+                return SqliteVfsOpenResult.Failure(SqliteResultCode.CANTOPEN)
+            }
             outFlags(flags)
             return SqliteVfsOpenResult.Success(FileAdapter(file))
         }
@@ -109,8 +134,8 @@ public abstract class ManagedVirtualFileSystem private constructor(
         override fun xDelete(name: String, syncDir: Boolean): SqliteResultCode =
             owner.delete(name, syncDir)
 
-        override fun xAccess(name: String, flags: SqliteAccessFlag): Boolean =
-            owner.access(name, flags)
+        override fun xAccess(name: String, flags: SqliteAccessFlag): SqliteVfsAccessResult =
+            owner.accessResult(name, flags)
 
         override fun xFullPathname(name: String): String =
             owner.fullPathname(name)
@@ -123,6 +148,12 @@ public abstract class ManagedVirtualFileSystem private constructor(
 
         override fun xCurrentTime(): Double =
             owner.currentTime()
+
+        override fun xGetLastError(maxBytes: Int): Pair<Int, String?>? =
+            owner.getLastError(maxBytes)
+
+        override fun xCurrentTimeInt64(): Long =
+            owner.currentTimeInt64()
     }
 
     private class FileAdapter(private val file: VirtualFile) : SqliteVfsFile {

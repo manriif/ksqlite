@@ -15,8 +15,10 @@
  */
 package ksqlite.kapi.net
 
+import ksqlite.capi.vfs.callbacks.SqliteVfsAccessResult
 import ksqlite.kapi.vfs.ManagedVirtualFileSystem
 import ksqlite.kapi.vfs.VirtualFile
+import ksqlite.types.SqliteAccessFlag
 import ksqlite.types.SqliteOpenFlag
 import ksqlite.types.SqliteResultCode
 
@@ -38,6 +40,20 @@ public class RemoteRangeVfs(
         require(chunkSize > 0) { "chunkSize must be positive, got $chunkSize" }
         require(cacheCapacity >= 0) { "cacheCapacity must be non-negative, got $cacheCapacity" }
         require(maxReadAheadChunks >= 1) { "maxReadAheadChunks must be >= 1, got $maxReadAheadChunks" }
+    }
+
+    override fun accessResult(name: String, flags: SqliteAccessFlag): SqliteVfsAccessResult {
+        if (name.endsWith("-journal") || name.endsWith("-wal") || name.endsWith("-shm")) {
+            return SqliteVfsAccessResult.Success(false)
+        }
+        if (flags == SqliteAccessFlag.READWRITE) {
+            return SqliteVfsAccessResult.Success(false)
+        }
+        return try {
+            SqliteVfsAccessResult.Success(client.contentLength(name) >= 0L)
+        } catch (_: Throwable) {
+            SqliteVfsAccessResult.Failure(SqliteResultCode.IOERR.ACCESS)
+        }
     }
 
     override fun open(
@@ -100,11 +116,14 @@ public class RemoteRangeVfs(
         override fun fileSize(): Long = totalSize
 
         override fun read(buffer: ByteArray, amount: Int, offset: Long): SqliteResultCode {
-            if (offset < 0L || offset + amount > totalSize) {
+            if (amount <= 0) return SqliteResultCode.OK
+            if (offset < 0L || offset >= totalSize) {
+                buffer.fill(0, 0, minOf(amount, buffer.size))
                 return SqliteResultCode.IOERR.SHORT_READ
             }
 
-            var bytesRemaining = amount
+            val isShortRead = offset + amount > totalSize
+            var bytesRemaining = minOf(amount.toLong(), totalSize - offset).toInt()
             var destOffset = 0
             var currentOffset = offset
 
@@ -114,7 +133,10 @@ public class RemoteRangeVfs(
 
                 val chunk = getOrFetchChunk(chunkIndex) ?: return SqliteResultCode.IOERR.READ
                 val available = chunk.size - inChunkOffset
-                if (available <= 0) return SqliteResultCode.IOERR.SHORT_READ
+                if (available <= 0) {
+                    buffer.fill(0, destOffset, minOf(amount, buffer.size))
+                    return SqliteResultCode.IOERR.SHORT_READ
+                }
 
                 val toCopy = minOf(bytesRemaining, available)
                 chunk.copyInto(
@@ -129,6 +151,11 @@ public class RemoteRangeVfs(
                 currentOffset += toCopy
             }
 
+            if (isShortRead) {
+                buffer.fill(0, destOffset, minOf(amount, buffer.size))
+                return SqliteResultCode.IOERR.SHORT_READ
+            }
+
             return SqliteResultCode.OK
         }
 
@@ -137,6 +164,9 @@ public class RemoteRangeVfs(
                 val cached = chunkCache.remove(chunkIndex)
                 if (cached != null) {
                     chunkCache[chunkIndex] = cached
+                    if (chunkIndex != lastChunkIndex && chunkIndex != lastChunkIndex + 1L) {
+                        readAheadChunks = 1
+                    }
                     lastChunkIndex = chunkIndex
                     return cached
                 }

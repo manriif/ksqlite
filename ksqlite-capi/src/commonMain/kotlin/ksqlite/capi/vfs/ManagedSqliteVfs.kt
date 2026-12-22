@@ -17,6 +17,7 @@
 
 package ksqlite.capi.vfs
 
+import ksqlite.capi.vfs.callbacks.SqliteVfsAccessResult
 import ksqlite.capi.vfs.callbacks.SqliteVfsCallbacks
 import ksqlite.capi.vfs.callbacks.SqliteVfsFile
 import ksqlite.capi.vfs.callbacks.SqliteVfsOpenResult
@@ -94,8 +95,17 @@ internal inline fun vfsAccess(
         SqliteAccessFlag.READ.value -> SqliteAccessFlag.READ
         else -> SqliteAccessFlag.EXISTS
     }
-    setResOut(if (state.callbacks.xAccess(name, accessFlag)) 1 else 0)
-    return SqliteResultCode.OK.code
+    return when (val result = state.callbacks.xAccess(name, accessFlag)) {
+        is SqliteVfsAccessResult.Success -> {
+            setResOut(if (result.accessible) 1 else 0)
+            SqliteResultCode.OK.code
+        }
+
+        is SqliteVfsAccessResult.Failure -> {
+            setResOut(0)
+            result.code.code
+        }
+    }
 }
 
 internal inline fun vfsFullPathname(
@@ -143,6 +153,30 @@ internal inline fun vfsCurrentTime(
     return SqliteResultCode.OK.code
 }
 
+internal inline fun vfsGetLastError(
+    vfsAddress: Long,
+    nByte: Int,
+    writeOut: (ByteArray) -> Unit
+): Int {
+    val state = VfsStates[vfsAddress] ?: return 0
+    val (code, message) = state.callbacks.xGetLastError(nByte) ?: return 0
+    if (message != null && nByte > 0) {
+        val bytes = message.encodeToByteArray()
+        val count = minOf(bytes.size, nByte - 1)
+        writeOut(if (count == bytes.size) bytes else bytes.copyOf(count))
+    }
+    return code
+}
+
+internal inline fun vfsCurrentTimeInt64(
+    vfsAddress: Long,
+    setTimeOut: (Long) -> Unit
+): Int {
+    val state = VfsStates[vfsAddress] ?: return SqliteResultCode.ERROR.code
+    setTimeOut(state.callbacks.xCurrentTimeInt64())
+    return SqliteResultCode.OK.code
+}
+
 internal inline fun ioClose(fileAddress: Long): Int {
     val file = OpenFileStates.remove(fileAddress) ?: return SqliteResultCode.OK.code
     return file.xClose().code
@@ -154,10 +188,15 @@ internal inline fun ioRead(
     offset: Long,
     writeOut: (ByteArray) -> Unit
 ): Int {
+    if (amount <= 0) return SqliteResultCode.OK.code
     val file = OpenFileStates[fileAddress] ?: return SqliteResultCode.IOERR.READ.code
     val buffer = ByteArray(amount)
     val result = file.xRead(buffer, amount, offset)
-    writeOut(buffer)
+    if (result == SqliteResultCode.OK || result == SqliteResultCode.IOERR.SHORT_READ) {
+        writeOut(buffer)
+    } else {
+        writeOut(ByteArray(amount))
+    }
     return result.code
 }
 

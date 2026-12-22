@@ -123,6 +123,24 @@ private object VfsHandler : VfsCallbacks {
         setTimeOut = { outTimeBits.value = it.toRawBits() }
     )
 
+    override fun xGetLastError(
+        vfsAddress: JniPointer,
+        nByte: Int,
+        outErrorBytes: OutputPointer.OfObject<ByteArray>
+    ): Int = vfsGetLastError(
+        vfsAddress = vfsAddress,
+        nByte = nByte,
+        writeOut = { outErrorBytes.value = it }
+    )
+
+    override fun xCurrentTimeInt64(
+        vfsAddress: JniPointer,
+        outTime: OutputPointer.OfInt64
+    ): Int = vfsCurrentTimeInt64(
+        vfsAddress = vfsAddress,
+        setTimeOut = { outTime.value = it }
+    )
+
     override fun xClose(fileAddress: JniPointer): Int = ioClose(fileAddress)
 
     override fun xRead(

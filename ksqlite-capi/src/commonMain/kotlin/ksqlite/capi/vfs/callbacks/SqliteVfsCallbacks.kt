@@ -60,6 +60,16 @@ public sealed interface SqliteVfsOpenResult {
 }
 
 /**
+ * Result of [SqliteVfsCallbacks.xAccess].
+ */
+public sealed interface SqliteVfsAccessResult {
+
+    public class Success(public val accessible: Boolean) : SqliteVfsAccessResult
+
+    public class Failure(public val code: SqliteResultCode) : SqliteVfsAccessResult
+}
+
+/**
  * Callbacks for a custom [ksqlite.capi.vfs.ManagedSqliteVfs].
  */
 public interface SqliteVfsCallbacks {
@@ -72,7 +82,7 @@ public interface SqliteVfsCallbacks {
 
     public fun xDelete(name: String, syncDir: Boolean): SqliteResultCode
 
-    public fun xAccess(name: String, flags: SqliteAccessFlag): Boolean
+    public fun xAccess(name: String, flags: SqliteAccessFlag): SqliteVfsAccessResult
 
     public fun xFullPathname(name: String): String
 
@@ -81,4 +91,8 @@ public interface SqliteVfsCallbacks {
     public fun xSleep(microseconds: Int): Int
 
     public fun xCurrentTime(): Double
+
+    public fun xGetLastError(maxBytes: Int): Pair<Int, String?>? = null
+
+    public fun xCurrentTimeInt64(): Long = (xCurrentTime() * 86_400_000.0).toLong()
 }

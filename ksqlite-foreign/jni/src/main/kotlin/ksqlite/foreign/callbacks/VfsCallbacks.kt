@@ -68,6 +68,17 @@ public interface VfsCallbacks {
         outTimeBits: OutputPointer.OfInt64
     ): Int
 
+    public fun xGetLastError(
+        vfsAddress: JniPointer,
+        nByte: Int,
+        outErrorBytes: OutputPointer.OfObject<ByteArray>
+    ): Int
+
+    public fun xCurrentTimeInt64(
+        vfsAddress: JniPointer,
+        outTime: OutputPointer.OfInt64
+    ): Int
+
     public fun xClose(fileAddress: JniPointer): Int
 
     public fun xRead(

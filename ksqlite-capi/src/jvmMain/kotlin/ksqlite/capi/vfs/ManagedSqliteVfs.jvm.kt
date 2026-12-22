@@ -61,7 +61,7 @@ public actual class ManagedSqliteVfs actual constructor(
         s3_io_methods.xSectorSize(ioMethodsSegment, IoSectorSizeHandler)
         s3_io_methods.xDeviceCharacteristics(ioMethodsSegment, IoDeviceCharacteristicsHandler)
 
-        s3_vfs.iVersion(vfsSegment, 1)
+        s3_vfs.iVersion(vfsSegment, 2)
         s3_vfs.szOsFile(vfsSegment, s3_file.layout().byteSize().toInt())
         s3_vfs.mxPathname(vfsSegment, maxPathname)
         s3_vfs.pNext(vfsSegment, NullPtr)
@@ -78,7 +78,8 @@ public actual class ManagedSqliteVfs actual constructor(
         s3_vfs.xRandomness(vfsSegment, VfsRandomnessHandler)
         s3_vfs.xSleep(vfsSegment, VfsSleepHandler)
         s3_vfs.xCurrentTime(vfsSegment, VfsCurrentTimeHandler)
-        s3_vfs.xGetLastError(vfsSegment, NullPtr)
+        s3_vfs.xGetLastError(vfsSegment, VfsGetLastErrorHandler)
+        s3_vfs.xCurrentTimeInt64(vfsSegment, VfsCurrentTimeInt64Handler)
 
         VfsStates[vfsSegment.address()] = VfsState(
             callbacks = callbacks,
@@ -146,9 +147,13 @@ private val VfsFullPathnameHandler = s3_vfs.xFullPathname.allocate({ vfsPtr, nam
         name = namePtr.toKStringFromUtf8(),
         nOut = nOut,
         writeOut = { bytes ->
-            val outSeg = zOutPtr.reinterpret(nOut.toLong())
-            MemorySegment.copy(MemorySegment.ofArray(bytes), 0, outSeg, 0, bytes.size.toLong())
-            outSeg.set(ValueLayout.JAVA_BYTE, bytes.size.toLong(), 0)
+            if (!zOutPtr.isNull && nOut > 0) {
+                val outSeg = zOutPtr.reinterpret(nOut.toLong())
+                if (bytes.isNotEmpty()) {
+                    MemorySegment.copy(MemorySegment.ofArray(bytes), 0, outSeg, 0, bytes.size.toLong())
+                }
+                outSeg.set(ValueLayout.JAVA_BYTE, bytes.size.toLong(), 0)
+            }
         }
     )
 }, StaticMemoryAllocator)
@@ -177,6 +182,33 @@ private val VfsCurrentTimeHandler = s3_vfs.xCurrentTime.allocate({ vfsPtr, timeO
         setTimeOut = { time ->
             if (!timeOutPtr.isNull) {
                 timeOutPtr.reinterpret(ValueLayout.JAVA_DOUBLE.byteSize()).set(ValueLayout.JAVA_DOUBLE, 0, time)
+            }
+        }
+    )
+}, StaticMemoryAllocator)
+
+private val VfsGetLastErrorHandler = s3_vfs.xGetLastError.allocate({ vfsPtr, nByte, zBufPtr ->
+    vfsGetLastError(
+        vfsAddress = vfsPtr.address(),
+        nByte = nByte,
+        writeOut = { bytes ->
+            if (!zBufPtr.isNull && nByte > 0) {
+                val outSeg = zBufPtr.reinterpret(nByte.toLong())
+                if (bytes.isNotEmpty()) {
+                    MemorySegment.copy(MemorySegment.ofArray(bytes), 0, outSeg, 0, bytes.size.toLong())
+                }
+                outSeg.set(ValueLayout.JAVA_BYTE, bytes.size.toLong(), 0)
+            }
+        }
+    )
+}, StaticMemoryAllocator)
+
+private val VfsCurrentTimeInt64Handler = s3_vfs.xCurrentTimeInt64.allocate({ vfsPtr, timeOutPtr ->
+    vfsCurrentTimeInt64(
+        vfsAddress = vfsPtr.address(),
+        setTimeOut = { time ->
+            if (!timeOutPtr.isNull) {
+                timeOutPtr.reinterpret(ValueLayout.JAVA_LONG.byteSize()).set(ValueLayout.JAVA_LONG, 0, time)
             }
         }
     )

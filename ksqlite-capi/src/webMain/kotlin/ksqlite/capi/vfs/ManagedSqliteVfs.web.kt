@@ -76,7 +76,7 @@ public actual class ManagedSqliteVfs actual constructor(
         ioMethodsStruct.xSectorSize = IoSectorSizeHandler
         ioMethodsStruct.xDeviceCharacteristics = IoDeviceCharacteristicsHandler
 
-        vfsStruct.iVersion = 1
+        vfsStruct.iVersion = 2
         vfsStruct.szOsFile = StructType.Sqlite3File.offsetOf(struct_file.Member.PMETHODS) + Long.SIZE_BYTES
         vfsStruct.mxPathname = maxPathname
         vfsStruct.pNext = NullPtr
@@ -93,7 +93,8 @@ public actual class ManagedSqliteVfs actual constructor(
         vfsStruct.xRandomness = VfsRandomnessHandler
         vfsStruct.xSleep = VfsSleepHandler
         vfsStruct.xCurrentTime = VfsCurrentTimeHandler
-        vfsStruct.xGetLastError = NullPtr
+        vfsStruct.xGetLastError = VfsGetLastErrorHandler
+        vfsStruct.xCurrentTimeInt64 = VfsCurrentTimeInt64Handler
 
         val ioMethodsPtr = ioMethodsStruct.pointer
         VfsStates[vfsStruct.pointer.toLong()] = VfsState(
@@ -115,9 +116,14 @@ public actual class ManagedSqliteVfs actual constructor(
 }
 
 private fun WasmPointer.writeBytes(bytes: ByteArray, appendNull: Boolean = false) {
-    val start = toLong().toInt()
-    val heap = wasm.heap8()
-    heap.set(toInt8Array(bytes, bytes.size), start)
+    if (bytes.isNotEmpty()) {
+        val startLong = toLong()
+        require(startLong in 0L..Int.MAX_VALUE.toLong()) {
+            "Wasm memory offset out of signed 32-bit range: $startLong"
+        }
+        val heap = wasm.heap8()
+        heap.set(toInt8Array(bytes, bytes.size), startLong.toInt())
+    }
     if (appendNull) {
         wasm.poke8(this + bytes.size, 0)
     }
@@ -244,6 +250,40 @@ private val VfsCurrentTimeHandler = wasm.installFunction(
             setTimeOut = { time ->
                 if (!timeOutPtr.isNull) {
                     wasm.poke64f(timeOutPtr, time)
+                }
+            }
+        )
+    }
+)
+
+@JsFun("(handler) => (p0, p1, p2) => handler(p0, p1, p2)")
+private external fun vfsGetLastErrorFn(
+    handler: (WasmPointer, Int, WasmPointer) -> Int
+): JsFunction
+
+private val VfsGetLastErrorHandler = wasm.installFunction(
+    I32(Ptr, I32, Ptr),
+    vfsGetLastErrorFn { vfsPtr, nByte, zBufPtr ->
+        vfsGetLastError(
+            vfsAddress = vfsPtr.toLong(),
+            nByte = nByte,
+            writeOut = { bytes ->
+                if (!zBufPtr.isNull && nByte > 0) {
+                    zBufPtr.writeBytes(bytes, appendNull = true)
+                }
+            }
+        )
+    }
+)
+
+private val VfsCurrentTimeInt64Handler = wasm.installFunction(
+    I32(Ptr, Ptr),
+    vfsCurrentTimeFn { vfsPtr, timeOutPtr ->
+        vfsCurrentTimeInt64(
+            vfsAddress = vfsPtr.toLong(),
+            setTimeOut = { time ->
+                if (!timeOutPtr.isNull) {
+                    timeOutPtr.setValue(time)
                 }
             }
         )

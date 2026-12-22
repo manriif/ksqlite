@@ -75,7 +75,7 @@ public actual class ManagedSqliteVfs actual constructor(
         ioMethodsStruct.xSectorSize = IoSectorSizeHandler
         ioMethodsStruct.xDeviceCharacteristics = IoDeviceCharacteristicsHandler
 
-        vfsStruct.iVersion = 1
+        vfsStruct.iVersion = 2
         vfsStruct.szOsFile = sizeOf<s3_file>().toInt()
         vfsStruct.mxPathname = maxPathname
         vfsStruct.pNext = null
@@ -92,7 +92,8 @@ public actual class ManagedSqliteVfs actual constructor(
         vfsStruct.xRandomness = VfsRandomnessHandler
         vfsStruct.xSleep = VfsSleepHandler
         vfsStruct.xCurrentTime = VfsCurrentTimeHandler
-        vfsStruct.xGetLastError = null
+        vfsStruct.xGetLastError = VfsGetLastErrorHandler
+        vfsStruct.xCurrentTimeInt64 = VfsCurrentTimeInt64Handler
 
         val ioMethodsPtr = ioMethodsStruct.ptr
         VfsStates[vfsStruct.ptr.toLong()] = VfsState(
@@ -204,6 +205,35 @@ private val VfsSleepHandler = staticCFunction { vfsPtr: CPointer<s3_vfs>?,
 private val VfsCurrentTimeHandler = staticCFunction { vfsPtr: CPointer<s3_vfs>?,
                                                       timeOutPtr: CPointer<DoubleVar>? ->
     vfsCurrentTime(
+        vfsAddress = vfsPtr!!.toLong(),
+        setTimeOut = { time ->
+            timeOutPtr?.pointed?.value = time
+        }
+    )
+}
+
+@OptIn(UnsafeNumber::class)
+private val VfsGetLastErrorHandler = staticCFunction { vfsPtr: CPointer<s3_vfs>?,
+                                                        nByte: Int,
+                                                        zBufPtr: CPointer<ByteVar>? ->
+    vfsGetLastError(
+        vfsAddress = vfsPtr!!.toLong(),
+        nByte = nByte,
+        writeOut = { bytes ->
+            val out = zBufPtr ?: return@vfsGetLastError
+            if (bytes.isNotEmpty()) {
+                val _ = bytes.usePinned { pinned ->
+                    memcpy(out, pinned.addressOf(0), bytes.size.convert())
+                }
+            }
+            out[bytes.size] = 0
+        }
+    )
+}
+
+private val VfsCurrentTimeInt64Handler = staticCFunction { vfsPtr: CPointer<s3_vfs>?,
+                                                           timeOutPtr: CPointer<sqlite3_int64Var>? ->
+    vfsCurrentTimeInt64(
         vfsAddress = vfsPtr!!.toLong(),
         setTimeOut = { time ->
             timeOutPtr?.pointed?.value = time

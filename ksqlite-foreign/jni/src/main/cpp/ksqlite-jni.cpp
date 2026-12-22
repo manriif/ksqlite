@@ -877,6 +877,8 @@ static struct {
             jmethodID xRandomness;
             jmethodID xSleep;
             jmethodID xCurrentTime;
+            jmethodID xGetLastError;
+            jmethodID xCurrentTimeInt64;
             jmethodID xClose;
             jmethodID xRead;
             jmethodID xWrite;
@@ -1247,6 +1249,18 @@ static void initializeKsqliteJniCache(JNIEnv* env) {
         "(JLksqlite/foreign/OutputPointer$OfInt64;)I",
         VFS_CALLBACKS
     );
+    KKVFS.xGetLastError = RequireKsqliteMethod(
+        KKVFS,
+        "xGetLastError",
+        "(JILksqlite/foreign/OutputPointer$OfObject;)I",
+        VFS_CALLBACKS
+    );
+    KKVFS.xCurrentTimeInt64 = RequireKsqliteMethod(
+        KKVFS,
+        "xCurrentTimeInt64",
+        "(JLksqlite/foreign/OutputPointer$OfInt64;)I",
+        VFS_CALLBACKS
+    );
     KKVFS.xClose = RequireKsqliteMethod(KKVFS, "xClose", "(J)I", VFS_CALLBACKS);
     KKVFS.xRead = RequireKsqliteMethod(
         KKVFS,
@@ -1297,6 +1311,8 @@ static void deinitializeKsqliteJniCache(JNIEnv* env) {
     KKVFS.xWrite = nullptr;
     KKVFS.xRead = nullptr;
     KKVFS.xClose = nullptr;
+    KKVFS.xCurrentTimeInt64 = nullptr;
+    KKVFS.xGetLastError = nullptr;
     KKVFS.xCurrentTime = nullptr;
     KKVFS.xSleep = nullptr;
     KKVFS.xRandomness = nullptr;
@@ -7820,6 +7836,65 @@ static int vfsXCurrentTimeCaller(
     return rc;
 }
 
+static int vfsXGetLastErrorCaller(
+    sqlite3_vfs* pVfs,
+    int nBuf,
+    char* zBuf
+) {
+    JniEnvDeclare();
+    const auto native = reinterpret_cast<VfsNative*>(pVfs);
+    const auto outBytes = OutputPointerNew(ofObject);
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xGetLastError,
+        PtrToLong(pVfs),
+        static_cast<jint>(nBuf),
+        outBytes
+    );
+
+    if (zBuf != nullptr && nBuf > 0) {
+        const auto byteArray = static_cast<jbyteArray>(OutputPointerGetValue(outBytes));
+        if (byteArray != nullptr) {
+            const auto len = env->GetArrayLength(byteArray);
+            const auto copyLen = len < (nBuf - 1) ? len : (nBuf - 1);
+            if (copyLen > 0) {
+                env->GetByteArrayRegion(byteArray, 0, copyLen, reinterpret_cast<jbyte*>(zBuf));
+            }
+            zBuf[copyLen] = '\0';
+            env->DeleteLocalRef(byteArray);
+        } else if (rc != 0) {
+            zBuf[0] = '\0';
+        }
+    }
+
+    env->DeleteLocalRef(outBytes);
+    return rc;
+}
+
+static int vfsXCurrentTimeInt64Caller(
+    sqlite3_vfs* pVfs,
+    sqlite3_int64* piNow
+) {
+    JniEnvDeclare();
+    const auto native = reinterpret_cast<VfsNative*>(pVfs);
+    const auto outTime = OutputPointerNew(ofInt64);
+
+    const auto rc = env->CallIntMethod(
+        native->callbacks,
+        KKVFS.xCurrentTimeInt64,
+        PtrToLong(pVfs),
+        outTime
+    );
+
+    if (rc == SQLITE_OK && piNow != nullptr) {
+        *piNow = static_cast<sqlite3_int64>(OutputPointerGetInt64Value(outTime));
+    }
+
+    env->DeleteLocalRef(outTime);
+    return rc;
+}
+
 static int ioXCloseCaller(sqlite3_file* pFile) {
     JniEnvDeclare();
     const auto native = vfsFromFile(pFile);
@@ -7853,7 +7928,12 @@ static int ioXReadCaller(
             if (copyLen > 0) {
                 env->GetByteArrayRegion(byteArray, 0, copyLen, static_cast<jbyte*>(pBuf));
             }
+            if (copyLen < iAmt) {
+                memset(static_cast<jbyte*>(pBuf) + copyLen, 0, static_cast<size_t>(iAmt - copyLen));
+            }
             env->DeleteLocalRef(byteArray);
+        } else {
+            memset(pBuf, 0, static_cast<size_t>(iAmt));
         }
     }
 
@@ -8047,7 +8127,7 @@ Java_ksqlite_foreign_KsqliteJni_vfsCreate(
     native->ioMethods.xSectorSize = ioXSectorSizeCaller;
     native->ioMethods.xDeviceCharacteristics = ioXDeviceCharacteristicsCaller;
 
-    native->vfs.iVersion = 1;
+    native->vfs.iVersion = 2;
     native->vfs.szOsFile = sizeof(sqlite3_file);
     native->vfs.mxPathname = maxPathname;
     native->vfs.pNext = nullptr;
@@ -8064,7 +8144,8 @@ Java_ksqlite_foreign_KsqliteJni_vfsCreate(
     native->vfs.xRandomness = vfsXRandomnessCaller;
     native->vfs.xSleep = vfsXSleepCaller;
     native->vfs.xCurrentTime = vfsXCurrentTimeCaller;
-    native->vfs.xGetLastError = nullptr;
+    native->vfs.xGetLastError = vfsXGetLastErrorCaller;
+    native->vfs.xCurrentTimeInt64 = vfsXCurrentTimeInt64Caller;
 
     return PtrToLong(&native->vfs);
 }

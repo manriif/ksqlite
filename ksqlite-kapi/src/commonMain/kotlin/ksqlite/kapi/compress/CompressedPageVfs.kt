@@ -15,10 +15,13 @@
  */
 package ksqlite.kapi.compress
 
+import ksqlite.capi.vfs.callbacks.SqliteVfsAccessResult
 import ksqlite.kapi.SQLite
 import ksqlite.kapi.connection.DatabaseConnection
+import ksqlite.kapi.statement.PreparedStatement
 import ksqlite.kapi.vfs.ManagedVirtualFileSystem
 import ksqlite.kapi.vfs.VirtualFile
+import ksqlite.types.SqliteAccessFlag
 import ksqlite.types.SqliteDataType
 import ksqlite.types.SqliteOpenFlag
 import ksqlite.types.SqliteResultCode
@@ -65,11 +68,19 @@ public class CompressedPageVfs(
         require(cacheCapacity >= 0) { "cacheCapacity must be non-negative, got $cacheCapacity" }
     }
 
+    override fun accessResult(name: String, flags: SqliteAccessFlag): SqliteVfsAccessResult {
+        if (name.endsWith("-journal") || name.endsWith("-wal") || name.endsWith("-shm")) {
+            return SqliteVfsAccessResult.Success(false)
+        }
+        return SqliteVfsAccessResult.Success(flags != SqliteAccessFlag.READWRITE)
+    }
+
     override fun open(
         fileName: String?,
         flags: SqliteOpenFlag.Vfs
     ): VirtualFile {
         val outerDb = outerOpener(fileName)
+        var pageQuery: PreparedStatement? = null
         try {
             val fileSize = outerDb.prepare("SELECT value FROM meta WHERE key = 'file_size';").use {
                 checkNotNull(it.step()) { "Missing 'file_size' entry in meta table" }.getLong(0)
@@ -83,7 +94,7 @@ public class CompressedPageVfs(
             val fallbackDict = loadMetaDictionary(outerDb)
             val hasDictIdColumn = pagesHasDictIdColumn(outerDb)
 
-            val pageQuery = if (hasDictIdColumn) {
+            pageQuery = if (hasDictIdColumn) {
                 outerDb.prepare("SELECT dict_id, data FROM pages WHERE page_no = ?;")
             } else {
                 outerDb.prepare("SELECT data FROM pages WHERE page_no = ?;")
@@ -102,6 +113,10 @@ public class CompressedPageVfs(
                 cacheCapacity = cacheCapacity
             )
         } catch (t: Throwable) {
+            try {
+                pageQuery?.close()
+            } catch (_: Throwable) {
+            }
             if (ownsOuterConnection) {
                 try {
                     outerDb.close()
@@ -170,7 +185,14 @@ public class CompressedPageVfs(
         override fun fileSize(): Long = fileSize
 
         override fun read(buffer: ByteArray, amount: Int, offset: Long): SqliteResultCode {
-            var bytesRemaining = amount
+            if (amount <= 0) return SqliteResultCode.OK
+            if (offset < 0L || offset >= fileSize) {
+                buffer.fill(0, 0, minOf(amount, buffer.size))
+                return SqliteResultCode.IOERR.SHORT_READ
+            }
+
+            val isShortRead = offset + amount > fileSize
+            var bytesRemaining = minOf(amount.toLong(), fileSize - offset).toInt()
             var destOffset = 0
             var currentOffset = offset
 
@@ -178,9 +200,16 @@ public class CompressedPageVfs(
                 val pageNo = (currentOffset / pageSize) + 1
                 val inPageOffset = (currentOffset % pageSize).toInt()
 
-                val plainPage = getOrLoadPage(pageNo) ?: return SqliteResultCode.IOERR.SHORT_READ
+                val plainPage = getOrLoadPage(pageNo)
+                if (plainPage == null) {
+                    buffer.fill(0, destOffset, minOf(amount, buffer.size))
+                    return SqliteResultCode.IOERR.READ
+                }
                 val available = plainPage.size - inPageOffset
-                if (available <= 0) return SqliteResultCode.IOERR.SHORT_READ
+                if (available <= 0) {
+                    buffer.fill(0, destOffset, minOf(amount, buffer.size))
+                    return SqliteResultCode.IOERR.READ
+                }
 
                 val toCopy = minOf(bytesRemaining, available)
                 plainPage.copyInto(
@@ -195,6 +224,11 @@ public class CompressedPageVfs(
                 currentOffset += toCopy
             }
 
+            if (isShortRead) {
+                buffer.fill(0, destOffset, minOf(amount, buffer.size))
+                return SqliteResultCode.IOERR.SHORT_READ
+            }
+
             return SqliteResultCode.OK
         }
 
@@ -207,20 +241,24 @@ public class CompressedPageVfs(
                 }
             }
 
-            pageQuery.reset()
-            pageQuery.parameters.bindLong(1, pageNo)
-            val row = pageQuery.step() ?: return null
-            val plain = if (hasDictIdColumn) {
-                val dict = if (row.getType(0) == SqliteDataType.NULL) {
-                    null
+            val plain = try {
+                pageQuery.reset()
+                pageQuery.parameters.bindLong(1, pageNo)
+                val row = pageQuery.step() ?: return null
+                if (hasDictIdColumn) {
+                    val dict = if (row.getType(0) == SqliteDataType.NULL) {
+                        null
+                    } else {
+                        dicts[row.getLong(0)] ?: fallbackDict
+                    }
+                    val compressed = row.getByteArray(1) ?: return null
+                    codec.decompress(compressed, dict)
                 } else {
-                    dicts[row.getLong(0)] ?: fallbackDict
+                    val compressed = row.getByteArray(0) ?: return null
+                    codec.decompress(compressed, fallbackDict)
                 }
-                val compressed = row.getByteArray(1) ?: return null
-                codec.decompress(compressed, dict)
-            } else {
-                val compressed = row.getByteArray(0) ?: return null
-                codec.decompress(compressed, fallbackDict)
+            } catch (_: Throwable) {
+                return null
             }
 
             if (cacheCapacity > 0) {
